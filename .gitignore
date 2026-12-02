@@ -27,8 +27,13 @@ gemma-resume-analyser/checkpoint-*/
 .vscode/
 .idea/
 
-# Unrelated nested repo if present
+# Unrelated nested repos & local assistant config
 ranaghatanirban-pixel/
+stream/
+.agents/
+
+# Personal resume file (never commit)
+resume.pdf
 
 # Vercel build cache
 .vercel/
