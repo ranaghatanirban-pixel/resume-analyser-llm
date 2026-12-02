@@ -1,8 +1,12 @@
-# ============================================================
-# ResumeAI — AI Resume Analyser
-# README
-# ============================================================
-
+---
+title: ResumeAI — AI Resume Analyser
+emoji: 🎯
+colorFrom: red
+colorTo: indigo
+sdk: streamlit
+app_file: app.py
+pinned: false
+---
 <div align="center">
 
 # 🎯 ResumeAI — AI Resume Analyser
