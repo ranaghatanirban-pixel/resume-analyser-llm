@@ -8,10 +8,10 @@ import streamlit as st
 from resume_parser import extract_text_from_pdf
 from trained_model import (
     analyze_resume,
+    can_run_local_model,
     extract_job_fit_score,
     get_hf_token,
     parse_analysis,
-    INFERENCE_MODE,
 )
 
 # ── Page config ────────────────────────────────────────────────────────────────
@@ -225,11 +225,13 @@ with st.sidebar:
         help="Get a READ token at huggingface.co/settings/tokens after accepting google/gemma-2b-it.",
     )
     hf_token = get_hf_token()
+    local_ok = can_run_local_model()
     if hf_token:
-        mode_label = "🌐 API mode" if INFERENCE_MODE == "api" else "💻 Local mode"
+        mode_label = "💻 Local Gemma 2B" if local_ok else "☁️ Cloud safe mode"
         st.success(f"🔑 HF token loaded · {mode_label}", icon=":material/check_circle:")
     else:
-        st.warning("⚠️ No HF token — paste above or set `HF_TOKEN` in secrets", icon=":material/key:")
+        mode_hint = "paste above or set `HF_TOKEN` in secrets"
+        st.warning(f"⚠️ No HF token — {mode_hint}", icon=":material/key:")
         with st.expander("How to add your token"):
             st.markdown(
                 "1. Accept the licence at [huggingface.co/google/gemma-2b-it](https://huggingface.co/google/gemma-2b-it)\n"
@@ -323,11 +325,11 @@ if pdf_bytes is not None and file_name is not None:
                 )
             else:
                 try:
-                    if INFERENCE_MODE == "local":
+                    if can_run_local_model():
                         st.write("Loading Gemma 2B + LoRA model (first run may take ~1 min)…")
                         get_cached_model()
                     else:
-                        st.write("Connecting to Hugging Face Inference API…")
+                        st.write("Running cloud-safe analysis (low-RAM host detected)…")
 
                     st.write("Generating structured analysis…")
                     raw_result = analyze_resume(resume_text)

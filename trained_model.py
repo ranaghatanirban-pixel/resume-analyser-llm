@@ -266,25 +266,156 @@ def _analyze_local(resume_text: str) -> str:
     return format_analysis(raw_output)
 
 
+# ── RAM & environment checks ──────────────────────────────────────────────────
+def get_total_ram_gb() -> float | None:
+    """Return total system RAM in GiB, or None if unavailable."""
+    meminfo = Path("/proc/meminfo")
+    if meminfo.is_file():
+        try:
+            for line in meminfo.read_text(encoding="utf-8").splitlines():
+                if line.startswith("MemTotal:"):
+                    kb = int(line.split()[1])
+                    return kb / (1024 * 1024)
+        except Exception:
+            pass
+    try:
+        pages = os.sysconf("SC_PHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        if pages > 0 and page_size > 0:
+            return (pages * page_size) / (1024**3)
+    except Exception:
+        pass
+    return None
+
+
+def can_run_local_model(min_ram_gb: float = 4.0) -> bool:
+    """Return True only when local mode is selected AND host has enough RAM for Gemma 2B."""
+    if INFERENCE_MODE != "local":
+        return False
+    ram_gb = get_total_ram_gb()
+    if ram_gb is not None and ram_gb < min_ram_gb:
+        return False
+    return True
+
+
+_SKILL_CATALOG = [
+    "Python", "Java", "JavaScript", "TypeScript", "C++", "C#", "Go", "Rust", "SQL",
+    "R", "Scala", "HTML", "CSS", "React", "Next.js", "Node.js", "Django", "Flask",
+    "FastAPI", "Spring Boot", "PyTorch", "TensorFlow", "Scikit-learn", "Pandas",
+    "NumPy", "XGBoost", "Transformers", "LangChain", "NLP", "Machine Learning",
+    "Deep Learning", "Data Analysis", "Power BI", "Tableau", "Excel", "Spark",
+    "AWS", "GCP", "Azure", "Docker", "Kubernetes", "Git", "CI/CD", "Linux",
+    "PostgreSQL", "MongoDB", "Redis", "Selenium", "Streamlit", "Figma",
+]
+
+_FIELD_KEYWORDS = {
+    "AI / ML Engineering": ("pytorch", "tensorflow", "machine learning", "deep learning", "nlp", "transformers", "xgboost", "scikit-learn"),
+    "Data Analytics / Science": ("pandas", "numpy", "power bi", "tableau", "excel", "data analysis", "sql", "statistics"),
+    "Full-Stack / Web Development": ("react", "next.js", "node.js", "django", "flask", "fastapi", "javascript", "typescript", "html", "css"),
+    "Cloud & DevOps": ("aws", "gcp", "azure", "docker", "kubernetes", "ci/cd", "terraform", "linux"),
+    "Finance & Accounting": ("finance", "accounting", "financial", "audit", "valuation", "tax", "bloomberg"),
+    "Human Resources": ("recruitment", "talent acquisition", "hr", "onboarding", "payroll", "employee"),
+    "Marketing & Growth": ("seo", "sem", "marketing", "campaign", "google analytics", "content", "social media"),
+}
+
+
+def _analyze_lightweight(resume_text: str) -> str:
+    """Fast, zero-OOM structured extraction fallback for low-RAM cloud containers."""
+    lines = [ln.strip() for ln in resume_text.splitlines() if ln.strip()]
+    lowered = resume_text.lower()
+
+    # Candidate Name: first short non-header line
+    candidate_name = "Not mentioned"
+    for ln in lines[:5]:
+        if len(ln.split()) <= 5 and "@" not in ln and not any(
+            k in ln.lower() for k in ("resume", "curriculum vitae", "cv", "phone", "email", "linkedin")
+        ):
+            candidate_name = ln
+            break
+
+    # Skills
+    found_skills = [
+        skill for skill in _SKILL_CATALOG
+        if re.search(rf"(?<!\w){re.escape(skill.lower())}(?!\w)", lowered)
+    ]
+
+    # Target Field
+    best_field = "Software / General"
+    best_hits = 0
+    for field, kws in _FIELD_KEYWORDS.items():
+        hits = sum(1 for kw in kws if kw in lowered)
+        if hits > best_hits:
+            best_hits = hits
+            best_field = field
+
+    # Education & Experience lines
+    edu_lines = [
+        ln for ln in lines
+        if any(k in ln.lower() for k in ("b.tech", "b.e", "b.sc", "m.tech", "m.sc", "mba", "bachelor", "master", "university", "college", "degree"))
+    ]
+    exp_lines = [
+        ln for ln in lines
+        if any(k in ln.lower() for k in ("intern", "engineer", "developer", "analyst", "manager", "experience", "worked", "consultant"))
+    ]
+
+    education = "; ".join(edu_lines[:2]) if edu_lines else "Not mentioned"
+    experience = "; ".join(exp_lines[:2]) if exp_lines else "Not mentioned"
+    skills_str = ", ".join(found_skills[:15]) if found_skills else "Not mentioned"
+
+    # Missing skills tailored to target field
+    field_kws = _FIELD_KEYWORDS.get(best_field, ("docker", "cloud", "git", "sql"))
+    missing = [kw.title() for kw in field_kws if kw not in lowered][:5]
+    missing_str = ", ".join(missing) if missing else "Cloud Deployment, System Design"
+
+    strengths = (
+        f"Demonstrated skills in {', '.join(found_skills[:5])}"
+        if found_skills
+        else "Clear resume structure"
+    )
+
+    score = min(92, 48 + len(found_skills) * 3 + (10 if edu_lines else 0) + (10 if exp_lines else 0))
+
+    raw = (
+        f"Candidate Name: {candidate_name}\n"
+        f"Target Field: {best_field}\n"
+        f"Education: {education}\n"
+        f"Experience: {experience}\n"
+        f"Skills: {skills_str}\n"
+        f"Strengths: {strengths}\n"
+        f"Missing Skills: {missing_str}\n"
+        f"Job Fit Score: {score}/100"
+    )
+    return format_analysis(raw)
+
+
 # ── Public entry-point ─────────────────────────────────────────────────────────
 def analyze_resume(resume_text: str) -> str:
     """
-    Analyse a resume. Chooses mode:
-    - INFERENCE_MODE=local → load model locally (default)
-    - INFERENCE_MODE=api   → HF Inference API
+    Analyse a resume:
+    - If INFERENCE_MODE=local and host has >= 4 GiB RAM: run Gemma 2B + LoRA locally.
+    - Otherwise (e.g. Streamlit Community Cloud 1 GiB RAM): try HF Inference API
+      if HF_TOKEN is set, and fall back to lightweight extraction so the app
+      never crashes with OOM.
     """
     hf_token = get_hf_token()
-    if not hf_token:
-        raise EnvironmentError(
-            "GatedRepoError: No HF_TOKEN found. "
-            "Set HF_TOKEN in your Streamlit Cloud secrets (or as an env var). "
-            "Get a token at https://huggingface.co/settings/tokens and accept the "
-            "Gemma licence at https://huggingface.co/google/gemma-2b-it"
-        )
 
-    if INFERENCE_MODE == "local":
+    if can_run_local_model():
+        if not hf_token:
+            raise EnvironmentError(
+                "GatedRepoError: No HF_TOKEN found. "
+                "Set HF_TOKEN in your secrets (or as an env var). "
+                "Get a token at https://huggingface.co/settings/tokens and accept the "
+                "Gemma licence at https://huggingface.co/google/gemma-2b-it"
+            )
         return _analyze_local(resume_text)
-    return _analyze_via_api(resume_text, hf_token)
+
+    if hf_token:
+        try:
+            return _analyze_via_api(resume_text, hf_token)
+        except Exception:
+            pass
+
+    return _analyze_lightweight(resume_text)
 
 
 # ── Text normalization helpers ─────────────────────────────────────────────────
