@@ -127,7 +127,9 @@ SAMPLE_DIR = Path(__file__).resolve().parent / "sample_resumes"
 # ── Helpers ────────────────────────────────────────────────────────────────────
 @st.cache_resource(show_spinner=False)
 def get_cached_model():
-    """Load and cache the Gemma + LoRA model across Streamlit reruns."""
+    """Load and cache the local Gemma + LoRA model across Streamlit reruns."""
+    from trained_model import load_model_and_tokenizer
+
     return load_model_and_tokenizer()
 
 
@@ -214,18 +216,26 @@ with st.sidebar:
 
     st.divider()
 
-    # HF Token status in sidebar
+    # HF Token input & status in sidebar
+    st.text_input(
+        "Hugging Face token (optional override)",
+        type="password",
+        key="hf_token_override",
+        placeholder="hf_...",
+        help="Get a READ token at huggingface.co/settings/tokens after accepting google/gemma-2b-it.",
+    )
+    hf_token = get_hf_token()
     if hf_token:
         mode_label = "🌐 API mode" if INFERENCE_MODE == "api" else "💻 Local mode"
         st.success(f"🔑 HF token loaded · {mode_label}", icon=":material/check_circle:")
     else:
-        st.warning("⚠️ No HF token — set `HF_TOKEN` in secrets", icon=":material/key:")
+        st.warning("⚠️ No HF token — paste above or set `HF_TOKEN` in secrets", icon=":material/key:")
         with st.expander("How to add your token"):
             st.markdown(
-                "1. Get a token from [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)\n"
-                "2. Add it to `.streamlit/secrets.toml`:\n"
-                "```toml\nHF_TOKEN = \"hf_...\"\n```\n"
-                "3. Or set env var: `export HF_TOKEN=hf_...`"
+                "1. Accept the licence at [huggingface.co/google/gemma-2b-it](https://huggingface.co/google/gemma-2b-it)\n"
+                "2. Get a READ token from [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)\n"
+                "3. Paste it above, or add to `.streamlit/secrets.toml`:\n"
+                "```toml\nHF_TOKEN = \"hf_...\"\n```"
             )
 
     st.divider()
@@ -313,8 +323,11 @@ if pdf_bytes is not None and file_name is not None:
                 )
             else:
                 try:
-                    st.write("Loading Gemma 2B + LoRA model (first run may take ~1 min)…")
-                    get_cached_model()
+                    if INFERENCE_MODE == "local":
+                        st.write("Loading Gemma 2B + LoRA model (first run may take ~1 min)…")
+                        get_cached_model()
+                    else:
+                        st.write("Connecting to Hugging Face Inference API…")
 
                     st.write("Generating structured analysis…")
                     raw_result = analyze_resume(resume_text)

@@ -47,7 +47,9 @@ _SORTED_ALIASES = sorted(SECTION_ALIASES.keys(), key=len, reverse=True)
 _alias_group = "(" + "|".join(re.escape(a) for a in _SORTED_ALIASES) + ")"
 # Use [*]{0,2} instead of \*{0,2} — the latter is rejected by Python 3.14+
 _HEADING_PATTERN = re.compile(
-    r"(?im)^\s*[*]{0,2}" + _alias_group + r"[*]{0,2}\s*:\s*[*]{0,2}(.*)$"
+    r"(?im)^(?:\s*(?:\d+[.)]\s*|[-*•]\s*|#+\s*)?)?[*]{0,2}"
+    + _alias_group
+    + r"[*]{0,2}\s*:\s*[*]{0,2}(.*)$"
 )
 _INLINE_HEADING_PATTERN = re.compile(
     r"(?i)(?<!\w)" + _alias_group + r"\s*:"
@@ -58,22 +60,31 @@ _MODEL_CACHE: tuple[Any, Any, str] | None = None
 
 # ── Token helper ───────────────────────────────────────────────────────────────
 def get_hf_token() -> str | None:
-    """Return a Hugging Face token from env, Streamlit secrets, or hf cache."""
+    """Return a Hugging Face token from session state, env, Streamlit secrets, or hf cache."""
+    try:
+        import streamlit as st  # noqa: PLC0415
+
+        override = st.session_state.get("hf_token_override")
+        if override and str(override).strip():
+            return str(override).strip()
+    except Exception:
+        pass
+
     token = os.getenv("HF_TOKEN") or os.getenv("HUGGING_FACE_HUB_TOKEN")
-    if token:
-        return token
+    if token and token.strip():
+        return token.strip()
     try:
         import streamlit as st  # noqa: PLC0415
         secret_token = st.secrets.get("HF_TOKEN")
-        if secret_token:
-            return str(secret_token)
+        if secret_token and str(secret_token).strip():
+            return str(secret_token).strip()
     except Exception:
         pass
     try:
         from huggingface_hub import HfFolder  # noqa: PLC0415
         cached = HfFolder.get_token()
-        if cached:
-            return cached
+        if cached and cached.strip():
+            return cached.strip()
     except Exception:
         pass
     return None
@@ -113,21 +124,26 @@ def _analyze_via_api(resume_text: str, hf_token: str) -> str:
     try:
         response = client.text_generation(
             prompt,
-            model=DEFAULT_HF_ADAPTER,
-            max_new_tokens=512,
-            do_sample=False,
-            repetition_penalty=1.05,
-            return_full_text=False,
-        )
-    except Exception:
-        response = client.text_generation(
-            prompt,
             model=BASE_MODEL,
             max_new_tokens=512,
             do_sample=False,
             repetition_penalty=1.05,
             return_full_text=False,
         )
+    except Exception as text_gen_exc:
+        err_msg = str(text_gen_exc)
+        if any(k in err_msg for k in ("401", "403", "GatedRepoError", "Invalid user token", "gated")):
+            raise EnvironmentError(
+                f"GatedRepoError: Hugging Face authentication failed for {BASE_MODEL}. "
+                f"Ensure your HF_TOKEN is valid and you accepted the Gemma licence. "
+                f"Original error: {err_msg}"
+            ) from text_gen_exc
+        chat_resp = client.chat_completion(
+            messages=[{"role": "user", "content": prompt}],
+            model=BASE_MODEL,
+            max_tokens=512,
+        )
+        response = chat_resp.choices[0].message.content or ""
 
     return format_analysis(response)
 
@@ -270,6 +286,15 @@ def analyze_resume(resume_text: str) -> str:
 
 
 # ── Text normalization helpers ─────────────────────────────────────────────────
+def detect_section(line: str) -> str | None:
+    """Detect a canonical section heading from a single line of model output."""
+    match = _HEADING_PATTERN.match(line.strip())
+    if not match:
+        return None
+    alias = match.group(1).strip().lower()
+    return SECTION_ALIASES.get(alias)
+
+
 def format_analysis(result: str) -> str:
     """Normalize model output into 8 canonical sections without duplicates."""
     normalized = result.replace("\r\n", "\n").replace("\r", "\n").strip()
