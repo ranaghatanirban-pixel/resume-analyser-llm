@@ -5,6 +5,11 @@ from pathlib import Path
 
 import streamlit as st
 
+from career_prep import (
+    generate_interview_questions,
+    generate_mock_test,
+    recommend_target_fields,
+)
 from resume_parser import extract_text_from_pdf
 from trained_model import (
     analyze_resume,
@@ -27,47 +32,70 @@ st.html("""
 <style>
 /* ── Hero banner ─────────────────────────────────────────── */
 .hero-banner {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 60%, #f093fb 100%);
-    padding: 2.5rem 2rem;
+    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #ec4899 100%);
+    padding: 2.3rem 2rem;
     border-radius: 20px;
     color: #fff;
-    margin-bottom: 2rem;
+    margin-bottom: 1.75rem;
     text-align: center;
-    box-shadow: 0 8px 32px rgba(102,126,234,.35);
+    box-shadow: 0 12px 36px rgba(79, 70, 229, .28);
 }
 .hero-banner h1 {
-    font-size: 2.6rem;
+    font-size: 2.5rem;
     font-weight: 800;
-    margin: 0 0 .4rem;
+    margin: 0 0 .45rem;
     letter-spacing: -.5px;
-    text-shadow: 0 2px 8px rgba(0,0,0,.18);
+    text-shadow: 0 2px 10px rgba(0, 0, 0, .18);
 }
 .hero-banner p {
-    font-size: 1.1rem;
-    opacity: .92;
-    margin: 0;
-    max-width: 600px;
-    margin-inline: auto;
+    font-size: 1.05rem;
+    opacity: .94;
+    margin: 0 auto;
+    max-width: 640px;
 }
 
-/* ── Metric cards ────────────────────────────────────────── */
+/* ── Metric & container cards ────────────────────────────── */
 [data-testid="stMetric"] {
     border-radius: 14px;
-    transition: transform .2s;
+    transition: transform .18s ease, box-shadow .18s ease;
 }
-[data-testid="stMetric"]:hover { transform: translateY(-2px); }
+[data-testid="stMetric"]:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(79, 70, 229, .12);
+}
 
-/* ── Skill badge pill ────────────────────────────────────── */
+/* ── Skill & role badge pills ────────────────────────────── */
 .skill-pill {
     display: inline-block;
-    background: linear-gradient(90deg,#667eea,#764ba2);
+    background: linear-gradient(90deg, #4f46e5, #7c3aed);
     color: #fff;
     border-radius: 999px;
-    padding: .22rem .75rem;
+    padding: .24rem .78rem;
     font-size: .82rem;
     font-weight: 600;
-    margin: .18rem .18rem;
-    box-shadow: 0 2px 6px rgba(102,126,234,.25);
+    margin: .18rem .2rem;
+    box-shadow: 0 2px 6px rgba(79, 70, 229, .22);
+}
+.match-pill {
+    display: inline-block;
+    background: rgba(99, 102, 241, .14);
+    color: #818cf8;
+    border: 1px solid rgba(99, 102, 241, .35);
+    border-radius: 999px;
+    padding: .15rem .55rem;
+    font-size: .75rem;
+    font-weight: 600;
+    margin: .12rem .14rem;
+}
+.rank-badge {
+    display: inline-block;
+    background: linear-gradient(90deg, #10b981, #059669);
+    color: #fff;
+    border-radius: 999px;
+    padding: .15rem .65rem;
+    font-size: .75rem;
+    font-weight: 700;
+    margin-bottom: .45rem;
 }
 
 /* ── Gauge container ─────────────────────────────────────── */
@@ -465,16 +493,149 @@ if pdf_bytes is not None and file_name is not None:
                 icon=":material/trending_up:",
             )
 
-        # ── Tabs ─────────────────────────────────────────────────────────────
-        tab_report, tab_resume = st.tabs(["📋 Structured report", "📄 Extracted resume text"])
+        # ── 3 Best Target Fields Applicable ──────────────────────────────────
+        st.subheader("🧭 3 best target fields for you", divider="violet")
+        recommended_fields = recommend_target_fields(
+            resume_text,
+            primary_field=sections.get("Target Field", ""),
+            top_n=3,
+        )
+        field_cols = st.columns(3)
+        rank_labels = ["#1 Best Match", "#2 Strong Fit", "#3 Good Fit"]
+        for idx, rec in enumerate(recommended_fields):
+            with field_cols[idx]:
+                with st.container(border=True, height="stretch"):
+                    st.html(f'<span class="rank-badge">{rank_labels[idx]}</span>')
+                    st.markdown(f"**{rec['field']}**")
+                    st.progress(rec["match_pct"] / 100, text=f"{rec['match_pct']}% profile match")
+                    st.caption(rec["reason"])
+                    if rec["matched_skills"]:
+                        pills = "".join(
+                            f'<span class="match-pill">{sk}</span>' for sk in rec["matched_skills"]
+                        )
+                        st.html(f"<div>{pills}</div>")
+
+        # ── Tabs: Mock Test, Interview Prep, Report, Raw Resume ──────────────
+        st.subheader("🎓 Mock test & interview preparation", divider="blue")
+        primary_target = (
+            sections.get("Target Field", "Not mentioned")
+            if sections.get("Target Field", "Not mentioned") != "Not mentioned"
+            else recommended_fields[0]["field"]
+        )
+        mock_questions = generate_mock_test(primary_target, sections.get("Skills", ""))
+        interview_questions = generate_interview_questions(
+            primary_target,
+            sections.get("Skills", ""),
+            sections.get("Missing Skills", ""),
+        )
+
+        tab_quiz, tab_interview, tab_report, tab_resume = st.tabs(
+            [
+                "📝 Mock test quiz",
+                "💬 Interview questions",
+                "📋 Structured report",
+                "📄 Extracted resume text",
+            ]
+        )
+
+        with tab_quiz:
+            st.caption(f"5-question practice quiz tailored for **{primary_target}**.")
+            quiz_form_key = f"mock_quiz_{file_hash[:12]}"
+            quiz_result_key = f"mock_quiz_result_{file_hash[:12]}"
+            with st.form(key=quiz_form_key):
+                user_answers: list[int | None] = []
+                for q_idx, q in enumerate(mock_questions):
+                    st.markdown(f"**Q{q_idx + 1}. {q['question']}**")
+                    choice = st.radio(
+                        f"Select answer for Q{q_idx + 1}",
+                        options=list(range(len(q["options"]))),
+                        format_func=lambda i, opts=q["options"]: opts[i],
+                        index=None,
+                        key=f"quiz_q_{file_hash[:12]}_{q_idx}",
+                        label_visibility="collapsed",
+                    )
+                    user_answers.append(choice)
+                    if q_idx < len(mock_questions) - 1:
+                        st.divider()
+
+                submitted_quiz = st.form_submit_button(
+                    "Submit mock test",
+                    type="primary",
+                    icon=":material/quiz:",
+                    width="stretch",
+                )
+
+            if submitted_quiz:
+                st.session_state[quiz_result_key] = user_answers
+
+            saved_answers = st.session_state.get(quiz_result_key)
+            if saved_answers is not None:
+                correct_count = sum(
+                    1
+                    for q, ans in zip(mock_questions, saved_answers)
+                    if ans is not None and ans == q["answer_index"]
+                )
+                total_q = len(mock_questions)
+                pct = int((correct_count / total_q) * 100) if total_q else 0
+                if pct >= 80:
+                    st.success(
+                        f"Great job! You scored **{correct_count}/{total_q} ({pct}%)**.",
+                        icon=":material/emoji_events:",
+                    )
+                elif pct >= 50:
+                    st.info(
+                        f"Solid effort! You scored **{correct_count}/{total_q} ({pct}%)**.",
+                        icon=":material/thumb_up:",
+                    )
+                else:
+                    st.warning(
+                        f"You scored **{correct_count}/{total_q} ({pct}%)** — review the explanations below.",
+                        icon=":material/school:",
+                    )
+
+                for q_idx, (q, ans) in enumerate(zip(mock_questions, saved_answers)):
+                    correct_opt = q["options"][q["answer_index"]]
+                    if ans == q["answer_index"]:
+                        st.markdown(f"✅ **Q{q_idx + 1}:** Correct — {q['explanation']}")
+                    else:
+                        chosen = q["options"][ans] if ans is not None else "Not answered"
+                        st.markdown(
+                            f"❌ **Q{q_idx + 1}:** Your answer: *{chosen}* | "
+                            f"Correct: **{correct_opt}** — {q['explanation']}"
+                        )
+
+        with tab_interview:
+            st.caption(
+                f"Tailored technical & behavioral interview questions for **{primary_target}**."
+            )
+            for idx, item in enumerate(interview_questions, start=1):
+                with st.container(border=True):
+                    st.markdown(f"**{idx}. [{item['category']}] {item['question']}**")
+                    with st.expander("View key talking points / sample answer"):
+                        st.write(item["sample_answer"])
+
         with tab_report:
             st.code(raw_result, language="text")
         with tab_resume:
             st.text(resume_text)
 
+        full_report = (
+            raw_result
+            + "\n\n--- TOP 3 RECOMMENDED TARGET FIELDS ---\n"
+            + "\n".join(
+                f"{i + 1}. {r['field']} ({r['match_pct']}% match) — {r['reason']}"
+                for i, r in enumerate(recommended_fields)
+            )
+            + "\n\n--- INTERVIEW PREPARATION QUESTIONS ---\n"
+            + "\n".join(
+                f"{i + 1}. [{q['category']}] {q['question']}\n   Tip: {q['sample_answer']}"
+                for i, q in enumerate(interview_questions)
+            )
+        )
+
         st.download_button(
-            label="⬇️ Download analysis report",
-            data=raw_result,
+            label="⬇️ Download full analysis & interview prep report",
+            data=full_report,
             file_name=f"{Path(file_name).stem}_analysis.txt",
             mime="text/plain",
             width="stretch",
@@ -485,6 +646,19 @@ else:
         "Upload a PDF resume above or select a sample resume in the sidebar to begin.",
         icon=":material/upload_file:",
     )
+    feat_c1, feat_c2, feat_c3 = st.columns(3)
+    with feat_c1:
+        with st.container(border=True, height="stretch"):
+            st.markdown("**:material/analytics: Structured AI assessment**")
+            st.caption("Extracts education, experience, skills, missing gaps, and a 0–100 job fit gauge.")
+    with feat_c2:
+        with st.container(border=True, height="stretch"):
+            st.markdown("**:material/explore: Top 3 target fields**")
+            st.caption("Ranks the 3 best-fitting career tracks for your resume with match percentages.")
+    with feat_c3:
+        with st.container(border=True, height="stretch"):
+            st.markdown("**:material/quiz: Mock test & interview prep**")
+            st.caption("Interactive 5-question quiz + tailored interview questions with sample answers.")
 
 # ── About expander ─────────────────────────────────────────────────────────────
 st.divider()

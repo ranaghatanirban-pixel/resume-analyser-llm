@@ -6,6 +6,11 @@ from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
 
+from career_prep import (
+    generate_interview_questions,
+    generate_mock_test,
+    recommend_target_fields,
+)
 from resume_parser import extract_text_from_pdf, remove_duplicate_lines, remove_repeated_text
 from trained_model import (
     REQUIRED_SECTIONS,
@@ -122,6 +127,31 @@ class StreamlitAppTests(unittest.TestCase):
             self.assertTrue(at.success)
             self.assertTrue(at.warning)
             self.assertTrue(at.get("echarts_chart"))
+
+
+class CareerPrepTests(unittest.TestCase):
+    def test_recommend_target_fields_returns_three(self) -> None:
+        recs = recommend_target_fields(
+            "Python PyTorch NLP Transformers SQL Docker FastAPI",
+            primary_field="AI / ML",
+            top_n=3,
+        )
+        self.assertEqual(len(recs), 3)
+        self.assertEqual(recs[0]["field"], "AI / ML Engineering")
+        for r in recs:
+            self.assertGreaterEqual(r["match_pct"], 40)
+            self.assertLessEqual(r["match_pct"], 100)
+
+    def test_mock_test_and_interview_questions(self) -> None:
+        mcqs = generate_mock_test("AI / ML", "Python, PyTorch")
+        self.assertEqual(len(mcqs), 5)
+        for q in mcqs:
+            self.assertEqual(len(q["options"]), 4)
+            self.assertIn(q["answer_index"], (0, 1, 2, 3))
+
+        qs = generate_interview_questions("AI / ML", "Python, SQL", "Docker, AWS")
+        self.assertEqual(len(qs), 5)
+        self.assertTrue(any("Docker" in item["question"] for item in qs))
 
 
 if __name__ == "__main__":
