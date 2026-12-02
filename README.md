@@ -11,14 +11,14 @@ pinned: false
 
 # 🎯 ResumeAI — AI Resume Analyser
 
-[![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)](https://streamlit.io)
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://share.streamlit.io/deploy?repository=ranaghatanirban-pixel/resume-analyser-llm&branch=main&mainModule=app.py)
 [![HuggingFace](https://img.shields.io/badge/Hugging%20Face-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black)](https://huggingface.co)
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE)
 
 **An AI-powered resume analyser built with Streamlit + fine-tuned Gemma 2B + LoRA**
 
-[🚀 Live Demo](#deployment) · [📖 Docs](#setup) · [🐛 Issues](https://github.com/ranaghatanirban-pixel/resume-analyser-llm/issues)
+[🚀 Open / Deploy in Streamlit](https://share.streamlit.io/deploy?repository=ranaghatanirban-pixel/resume-analyser-llm&branch=main&mainModule=app.py) · [📄 app.py](https://github.com/ranaghatanirban-pixel/resume-analyser-llm/blob/main/app.py) · [🐛 Issues](https://github.com/ranaghatanirban-pixel/resume-analyser-llm/issues)
 
 </div>
 
