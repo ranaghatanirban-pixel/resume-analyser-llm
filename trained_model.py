@@ -268,29 +268,54 @@ def _analyze_local(resume_text: str) -> str:
 
 # ── RAM & environment checks ──────────────────────────────────────────────────
 def get_total_ram_gb() -> float | None:
-    """Return total system RAM in GiB, or None if unavailable."""
+    """Return effective RAM limit in GiB (respecting container cgroups), or None."""
+    limits: list[float] = []
+
+    # Check Linux cgroup v2 & v1 limits first (Docker / Kubernetes / Streamlit Cloud)
+    for cgroup_path in (
+        Path("/sys/fs/cgroup/memory.max"),
+        Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+    ):
+        if cgroup_path.is_file():
+            try:
+                raw = cgroup_path.read_text(encoding="utf-8").strip()
+                if raw != "max":
+                    val = int(raw)
+                    # Ignore sentinel unlimited values (>= 1 TiB)
+                    if 0 < val < 1024**4:
+                        limits.append(val / (1024**3))
+            except Exception:
+                pass
+
     meminfo = Path("/proc/meminfo")
     if meminfo.is_file():
         try:
             for line in meminfo.read_text(encoding="utf-8").splitlines():
                 if line.startswith("MemTotal:"):
                     kb = int(line.split()[1])
-                    return kb / (1024 * 1024)
+                    limits.append(kb / (1024 * 1024))
+                    break
         except Exception:
             pass
-    try:
-        pages = os.sysconf("SC_PHYS_PAGES")
-        page_size = os.sysconf("SC_PAGE_SIZE")
-        if pages > 0 and page_size > 0:
-            return (pages * page_size) / (1024**3)
-    except Exception:
-        pass
-    return None
+
+    if not limits:
+        try:
+            pages = os.sysconf("SC_PHYS_PAGES")
+            page_size = os.sysconf("SC_PAGE_SIZE")
+            if pages > 0 and page_size > 0:
+                limits.append((pages * page_size) / (1024**3))
+        except Exception:
+            pass
+
+    return min(limits) if limits else None
 
 
-def can_run_local_model(min_ram_gb: float = 4.0) -> bool:
+def can_run_local_model(min_ram_gb: float = 8.0) -> bool:
     """Return True only when local mode is selected AND host has enough RAM for Gemma 2B."""
     if INFERENCE_MODE != "local":
+        return False
+    # Never load 5-10 GB Gemma weights on Streamlit Community Cloud (/mount/src)
+    if Path("/mount/src").exists():
         return False
     ram_gb = get_total_ram_gb()
     if ram_gb is not None and ram_gb < min_ram_gb:
