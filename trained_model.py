@@ -70,14 +70,16 @@ def get_hf_token() -> str | None:
     except Exception:
         pass
 
-    token = os.getenv("HF_TOKEN") or os.getenv("HUGGING_FACE_HUB_TOKEN")
-    if token and token.strip():
-        return token.strip()
+    for env_key in ("HF_TOKEN", "HF_token", "hf_token", "HUGGING_FACE_HUB_TOKEN"):
+        token = os.getenv(env_key)
+        if token and token.strip():
+            return token.strip()
     try:
         import streamlit as st  # noqa: PLC0415
-        secret_token = st.secrets.get("HF_TOKEN")
-        if secret_token and str(secret_token).strip():
-            return str(secret_token).strip()
+        for secret_key in ("HF_TOKEN", "HF_token", "hf_token"):
+            secret_token = st.secrets.get(secret_key)
+            if secret_token and str(secret_token).strip():
+                return str(secret_token).strip()
     except Exception:
         pass
     try:
